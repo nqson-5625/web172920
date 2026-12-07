@@ -56,6 +56,65 @@
       return Promise.reject(normalized);
     });
 
+    /**
+     * Điều phối đăng nhập, khôi phục phiên từ sessionStorage và tải GET /me.
+     * Dựa trên permissions của /me để hiện tab, đồng thời quản lý toast toàn trang.
+     */
+    function App() {
+      const [me, setMe] = useState(null);
+      const [checking, setChecking] = useState(!!getToken());
+      const [tab, setTab] = useState("users");
+      const [toast, setToast] = useState(null);
+      const toastTimer = useRef(null);
+
+      /** Hiển thị thông báo và tự ẩn sau bốn giây. */
+      const notify = useCallback((type, message) => {
+        setToast({ type, message });
+        clearTimeout(toastTimer.current);
+        toastTimer.current = setTimeout(() => setToast(null), 4000);
+      }, []);
+
+      /** Tải lại /me để đồng bộ vai trò và quyền vừa thay đổi. */
+      const loadMe = useCallback(async () => {
+        const { data } = await api.get("/me");
+        setMe(data);
+        return data;
+      }, []);
+
+      useEffect(() => {
+        if (!getToken()) return;
+        (async () => { try { await loadMe(); } catch (error) { if (error.status !== 401) notify("error", error.message); } finally { setChecking(false); } })();
+      }, [loadMe, notify]);
+
+      useEffect(() => {
+        /** Xóa hồ sơ và quay lại màn hình đăng nhập sau lỗi 401. */
+        function onExpired() { setMe(null); notify("error", "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."); }
+        window.addEventListener("auth:expired", onExpired);
+        return () => window.removeEventListener("auth:expired", onExpired);
+      }, [notify]);
+
+      /** Xóa token và hồ sơ khỏi phiên hiện tại. */
+      function logout() { setToken(null); setMe(null); }
+
+      if (checking) return <div className="container">Đang tải…</div>;
+      const tabs = [
+        can(me, "users:read") && { key: "users", label: "Người dùng" },
+        can(me, "roles:read") && { key: "roles", label: "Vai trò" },
+        me && { key: "me", label: "Hồ sơ của tôi" },
+      ].filter(Boolean);
+      const current = tabs.some((item) => item.key === tab) ? tab : tabs[0]?.key;
+      return <div className="container">
+        {!me ? <LoginPage onLoggedIn={loadMe} /> : <>
+          <div className="header"><div><h1>Quản lý Người dùng &amp; Phân quyền</h1><div className="muted">{me.fullName} ({me.email}) · {me.roles.map((role) => <span className="badge" key={role.id}>{role.name}</span>)}</div></div><button onClick={logout}>Đăng xuất</button></div>
+          <div className="tabs">{tabs.map((item) => <button key={item.key} className={current === item.key ? "active" : ""} onClick={() => setTab(item.key)}>{item.label}</button>)}</div>
+          {current === "users" && <UsersPage me={me} notify={notify} reloadMe={loadMe} />}
+          {current === "roles" && <RolesPage me={me} notify={notify} reloadMe={loadMe} />}
+          {current === "me" && <MyProfile me={me} />}
+        </>}
+        {toast && <div role="alert" className={`toast ${toast.type}`}>{toast.message}</div>}
+      </div>;
+    }
+
   </script>
 </body>
 </html>
