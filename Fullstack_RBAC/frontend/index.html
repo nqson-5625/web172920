@@ -4,11 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quản lý Người dùng &amp; Phân quyền</title>
-  <!-- React CDN -->
   <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <!-- Axios CDN -->
   <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -88,6 +86,16 @@
 
     /** So sánh ID độc lập với kiểu giá trị trả về của server. */
     function sameId(a, b) { return String(a) === String(b); }
+
+    /** Đổi lỗi validation từ server thành bản đồ field → message cho biểu mẫu. */
+    function fieldErrors(error) {
+      return Object.fromEntries((error.details || []).filter((item) => item.field).map((item) => [item.field, item.message]));
+    }
+
+    /** Thử tải lại /me sau thay đổi quyền; lỗi 401 đã được interceptor xử lý. */
+    async function syncMe(reloadMe) {
+      try { await reloadMe(); } catch (error) { /* Thao tác gọi đã hiển thị lỗi; 401 được xử lý tập trung. */ }
+    }
 
     // Interceptor gắn token cho mọi request, kể cả request từ các modal.
     api.interceptors.request.use((config) => {
@@ -288,6 +296,16 @@
       </div>;
     }
 
+    /** Nhận từ khóa và chỉ báo cho trang cha sau 400 ms ngừng gõ. */
+    function SearchBar({ onSearch }) {
+      const [input, setInput] = useState("");
+      useEffect(() => {
+        const timer = setTimeout(() => onSearch(input), 400);
+        return () => clearTimeout(timer);
+      }, [input, onSearch]);
+      return <input aria-label="Tìm người dùng" placeholder="Tìm theo họ tên, email (tối thiểu 2 ký tự)…" value={input} onChange={(event) => setInput(event.target.value)} />;
+    }
+
     /** Hiển thị các User và chỉ mở những thao tác người gọi được phép sử dụng. */
     function UserTable({ users, me, offset, onEdit, onAssign, onToggleLock, onDelete }) {
       return <div className="table-scroll"><table>
@@ -307,6 +325,17 @@
           </tr>;
         })}</tbody>
       </table></div>;
+    }
+
+    /** Chuyển trang và số dòng dựa trên metadata của response API. */
+    function Pagination({ meta, limit, onPageChange, onLimitChange }) {
+      return <div className="pagination">
+        <span>Hiển thị:</span><select aria-label="Số dòng mỗi trang" value={limit} onChange={(event) => onLimitChange(Number(event.target.value))}>{[5, 10, 20].map((count) => <option key={count} value={count}>{count}</option>)}</select>
+        <span>dòng/trang · Tổng {meta.totalItems}</span><span className="spacer" />
+        <button disabled={meta.page <= 1} onClick={() => onPageChange(meta.page - 1)}>Prev</button>
+        <span>Trang {meta.page}/{meta.totalPages}</span>
+        <button disabled={meta.page >= meta.totalPages} onClick={() => onPageChange(meta.page + 1)}>Next</button>
+      </div>;
     }
 
     /** Tạo hoặc sửa User với validation phía trình duyệt và lỗi theo từng ô. */
