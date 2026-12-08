@@ -146,6 +146,96 @@
       </form>;
     }
 
+    /**
+     * Quản lý bộ lọc, phân trang và danh sách User từ API.
+     * Sau CRUD, nạp lại danh sách thay vì sửa mảng User trực tiếp trong state.
+     */
+    function UsersPage({ me, notify, reloadMe }) {
+      const [users, setUsers] = useState([]);
+      const [meta, setMeta] = useState({ page: 1, limit: 5, totalItems: 0, totalPages: 1 });
+      const [page, setPage] = useState(1);
+      const [limit, setLimit] = useState(5);
+      const [search, setSearch] = useState("");
+      const [status, setStatus] = useState("");
+      const [roleId, setRoleId] = useState("");
+      const [roles, setRoles] = useState([]);
+      const [editing, setEditing] = useState(undefined);
+      const [assigning, setAssigning] = useState(null);
+
+      /** Thông báo lỗi và đồng bộ lại quyền khi server trả 403. */
+      const handleError = useCallback((error) => {
+        notify("error", error.message);
+        if (error.status === 403) syncMe(reloadMe);
+      }, [notify, reloadMe]);
+
+      /** Tải lại danh sách từ API sau mỗi thay đổi bộ lọc hoặc dữ liệu. */
+      const fetchUsers = useCallback(async () => {
+        const params = { page, limit, sort: "-createdAt" };
+        if (search.trim().length >= 2) params.q = search.trim();
+        if (status) params.status = status;
+        if (roleId) params.roleId = roleId;
+        try {
+          const { data } = await api.get("/users", { params });
+          setUsers(data.data);
+          setMeta(data.meta);
+          if (page > data.meta.totalPages) setPage(data.meta.totalPages);
+        } catch (error) { handleError(error); }
+      }, [page, limit, search, status, roleId, handleError]);
+
+      useEffect(() => { fetchUsers(); }, [fetchUsers]);
+      useEffect(() => {
+        if (!can(me, "roles:read")) return;
+        (async () => {
+          try { const { data } = await api.get("/roles", { params: { limit: 100 } }); setRoles(data.data); }
+          catch (error) { handleError(error); }
+        })();
+      }, [me, handleError]);
+
+      /** Đổi từ khóa và trở về trang đầu tiên. */
+      const onSearch = useCallback((value) => { setSearch(value); setPage(1); }, []);
+
+      /** Đổi trạng thái lọc và trở về trang đầu tiên. */
+      function changeStatus(value) { setStatus(value); setPage(1); }
+
+      /** Đổi vai trò lọc và trở về trang đầu tiên. */
+      function changeRole(value) { setRoleId(value); setPage(1); }
+
+      /** Đổi kích thước trang và trở về trang đầu tiên. */
+      function changeLimit(value) { setLimit(value); setPage(1); }
+
+      /** Khóa hoặc mở khóa tài khoản rồi nạp lại danh sách. */
+      async function toggleLock(user) {
+        try {
+          await api.patch(`/users/${user.id}`, { status: user.status === "locked" ? "active" : "locked" });
+          notify("success", `Đã ${user.status === "locked" ? "mở khóa" : "khóa"} ${user.fullName}.`);
+          await fetchUsers();
+        } catch (error) { handleError(error); if (error.status === 404) await fetchUsers(); }
+      }
+
+      /** Xác nhận xóa mềm rồi nạp lại danh sách từ server. */
+      async function deleteUser(user) {
+        if (!window.confirm(`Bạn có chắc muốn xóa "${user.fullName}"?`)) return;
+        try {
+          await api.delete(`/users/${user.id}`);
+          notify("success", `Đã xóa ${user.fullName}.`);
+          await fetchUsers();
+        } catch (error) { handleError(error); if (error.status === 404) await fetchUsers(); }
+      }
+
+      return <div className="card">
+        <div className="toolbar">
+          <SearchBar onSearch={onSearch} />
+          <select aria-label="Lọc trạng thái" value={status} onChange={(event) => changeStatus(event.target.value)}><option value="">Mọi trạng thái</option><option value="active">Hoạt động</option><option value="locked">Đã khóa</option></select>
+          {can(me, "roles:read") && <select aria-label="Lọc vai trò" value={roleId} onChange={(event) => changeRole(event.target.value)}><option value="">Mọi vai trò</option>{roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select>}
+          {can(me, "users:create") && <button className="primary" onClick={() => setEditing(null)}>+ Thêm người dùng</button>}
+        </div>
+        <UserTable users={users} me={me} offset={(meta.page - 1) * meta.limit} onEdit={setEditing} onAssign={setAssigning} onToggleLock={toggleLock} onDelete={deleteUser} />
+        <Pagination meta={meta} limit={limit} onPageChange={setPage} onLimitChange={changeLimit} />
+        {editing !== undefined && <UserModal user={editing} roles={roles} me={me} notify={notify} reloadMe={reloadMe} onClose={() => setEditing(undefined)} onSaved={() => { setEditing(undefined); fetchUsers(); }} />}
+        {assigning && <RoleAssignModal user={assigning} roles={roles} me={me} notify={notify} reloadMe={reloadMe} onClose={() => setAssigning(null)} onSaved={() => { setAssigning(null); fetchUsers(); }} />}
+      </div>;
+    }
+
   </script>
 </body>
 </html>
