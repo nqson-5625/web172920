@@ -318,6 +318,53 @@
       </div></div>;
     }
 
+    /**
+     * So sánh vai trò ban đầu với tập checkbox người dùng chọn.
+     * Gửi PUT/DELETE song song bằng Promise.allSettled để giữ các thao tác thành công
+     * và báo riêng từng thao tác thất bại trước khi tải lại User.
+     */
+    function RoleAssignModal({ user, roles, me, notify, reloadMe, onClose, onSaved }) {
+      const initial = user.roles.map((role) => String(role.id));
+      const [selected, setSelected] = useState(initial);
+      const [saving, setSaving] = useState(false);
+      const isSelf = sameId(user.id, me.id);
+
+      /** Đảo trạng thái chọn một vai trò. */
+      function toggle(id) { setSelected((prev) => prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]); }
+
+      /** Gửi mọi thay đổi, báo lỗi riêng cho từng vai trò và nạp lại danh sách. */
+      async function handleSave() {
+        const toAdd = selected.filter((id) => !initial.includes(id));
+        const toRemove = initial.filter((id) => !selected.includes(id));
+        const ops = [
+          ...toAdd.map((id) => ({ id, action: "gán", run: () => api.put(`/users/${user.id}/roles/${id}`) })),
+          ...toRemove.map((id) => ({ id, action: "gỡ", run: () => api.delete(`/users/${user.id}/roles/${id}`) })),
+        ];
+        if (!ops.length) return onClose();
+        setSaving(true);
+        const results = await Promise.allSettled(ops.map((op) => op.run()));
+        setSaving(false);
+        const failed = results.map((result, index) => ({ result, op: ops[index] })).filter(({ result }) => result.status === "rejected");
+        if (failed.length) {
+          notify("error", failed.map(({ result, op }) => `Không thể ${op.action} "${roles.find((role) => sameId(role.id, op.id))?.name || op.id}": ${result.reason.message}`).join(" "));
+          if (!isSelf && failed.some(({ result }) => result.reason.status === 403)) syncMe(reloadMe);
+        } else notify("success", `Đã cập nhật vai trò cho ${user.fullName}.`);
+        if (isSelf) await syncMe(reloadMe);
+        onSaved();
+      }
+
+      return <div className="modal-overlay" onClick={onClose}><div className="modal-content" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+        <h3>Vai trò của {user.fullName}</h3>
+        {roles.map((role) => {
+          const id = String(role.id);
+          const missing = role.permissions.filter((permission) => !me.permissions.includes(permission));
+          const lockedSelf = isSelf && initial.includes(id);
+          return <label className="check" key={id}><input type="checkbox" checked={selected.includes(id)} disabled={saving || missing.length > 0 || lockedSelf} onChange={() => toggle(id)} /><span><b>{role.name}</b> <span className="muted">({role.code}, {role.permissions.length} quyền){missing.length > 0 && " — vượt quyền của bạn"}{lockedSelf && " — không thể tự gỡ"}</span></span></label>;
+        })}
+        <div className="modal-actions"><button className="primary" disabled={saving} onClick={handleSave}>{saving ? "Đang lưu…" : "Lưu"}</button><button disabled={saving} onClick={onClose}>Hủy</button></div>
+      </div></div>;
+    }
+
   </script>
 </body>
 </html>
