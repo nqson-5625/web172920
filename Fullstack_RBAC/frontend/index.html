@@ -236,6 +236,27 @@
       </div>;
     }
 
+    /** Hiển thị các User và chỉ mở những thao tác người gọi được phép sử dụng. */
+    function UserTable({ users, me, offset, onEdit, onAssign, onToggleLock, onDelete }) {
+      return <div className="table-scroll"><table>
+        <thead><tr><th>STT</th><th>Họ tên</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+        <tbody>{users.length === 0 ? <tr><td colSpan="6" style={{ textAlign: "center" }}>Không có dữ liệu</td></tr> : users.map((user, index) => {
+          const isSelf = sameId(user.id, me.id);
+          return <tr key={user.id}>
+            <td>{offset + index + 1}</td><td>{user.fullName}{isSelf && " (bạn)"}</td><td>{user.email}</td>
+            <td>{user.roles.map((role) => <span key={role.id} className="badge">{role.name}</span>)}</td>
+            <td><span className={`badge ${user.status}`}>{user.status === "locked" ? "Đã khóa" : "Hoạt động"}</span></td>
+            <td><div className="actions">
+              {can(me, "users:update") && <button onClick={() => onEdit(user)}>Sửa</button>}
+              {can(me, "roles:assign") && can(me, "roles:read") && <button onClick={() => onAssign(user)}>Vai trò</button>}
+              {can(me, "users:update") && <button disabled={isSelf} onClick={() => onToggleLock(user)}>{user.status === "locked" ? "Mở khóa" : "Khóa"}</button>}
+              {can(me, "users:delete") && <button className="danger" disabled={isSelf} onClick={() => onDelete(user)}>Xóa</button>}
+            </div></td>
+          </tr>;
+        })}</tbody>
+      </table></div>;
+    }
+
   </script>
 </body>
 </html>
