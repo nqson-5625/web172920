@@ -5,11 +5,14 @@ const cors = require("cors");
 const { fail, detail } = require("./utils/http");
 
 const app = express();
-const allowedOrigins = (process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+const allowedOrigins = new Set([
+  ...(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean),
+  "https://www.sonnq235418.id.vn",
+]);
 
-/** Chỉ chấp nhận các origin trong cấu hình, đồng thời cho phép Postman không có Origin. */
+/** Chỉ chấp nhận các origin đã khai báo và website triển khai; Postman không có Origin vẫn được phép. */
 function allowOrigin(origin, callback) {
-  callback(null, !origin || allowedOrigins.includes(origin));
+  callback(null, !origin || allowedOrigins.has(origin));
 }
 
 app.use(cors({
